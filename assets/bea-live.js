@@ -166,9 +166,34 @@ function init() {
   }
 
   // scripted replies for views with no AI behind them
-  const off = { slot: null, stage: 'start' };
+  const off = { slot: null, stage: 'start', callback: null };
+  function asksAboutArrival(text) {
+    const visit = /\b(technician|tech|inspector|roofer|crew|appointment|visit|inspection)\b/.test(text);
+    const status = /\b(eta|status|update|still (coming|scheduled|on)|on (the|their|his|her) way|running (late|behind)|supposed to|hasn.t (arrived|shown)|never (came|showed)|no.show)\b/.test(text);
+    const arrival = /\b(when (will|is)|what time (will|is)|where is)\b.*\b(my|the|our) (technician|tech|inspector|roofer|crew)\b/.test(text)
+      || /\bwhat time is my (appointment|inspection|visit)\b/.test(text);
+    return (visit && status) || arrival;
+  }
+
+  function collectCallback(text) {
+    const details = off.callback;
+    const phone = text.match(/(?:^|[^\d])((?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4})(?!\d)/);
+    if (phone) details.phone = phone[1];
+    const otherDetails = phone ? text.replace(phone[1], '') : text;
+    const address = otherDetails.match(/\b\d+[a-z]?\s+(?!(?:am|pm|today|tomorrow)\b)[a-z][^!?;\n]*/i);
+    if (address) details.address = address[0].replace(/[\s,;.]+$/, '');
+    if (!details.address && !details.phone) return { reply: "Dispatch can check the crew's route. What service address and callback number should I put in the message? Please use made-up details for this demo." };
+    if (!details.address) return { reply: 'What street address is the visit for? Please use a made-up address for this demo.' };
+    if (!details.phone) return { reply: 'What 10-digit callback number should the sample office use? A fictional number is fine.' };
+    const message = 'Confirm arrival time. Callback: ' + details.phone + '. Service address: ' + details.address;
+    const event = runTool('take_message', { phone: details.phone, message }, state).event;
+    off.callback = null;
+    return { reply: 'I left the arrival-time question with the sample office. Dispatch would check the route and call you back.', ev: event };
+  }
+
   function viaOffline(dots, my) {
-    const said = state.turns[state.turns.length - 1].content.toLowerCase();
+    const text = state.turns[state.turns.length - 1].content;
+    const said = text.toLowerCase();
     const open = slots(new Date(), state.booked);
     const a = open[0], b = open[1] || open[0];
     let reply, ev = null;
@@ -178,6 +203,17 @@ function init() {
     } else if (/(water coming|pouring|dripping|emergency|tree on|hole)/.test(said)) {
       reply = "I'm sorry, that sounds stressful. If it's safe, move anything valuable and put a bucket under the drip. I've texted our on-call crew lead, and they'll call you in a few minutes.";
       ev = runTool('transfer_to_person', { reason: 'Active leak', urgency: 'urgent' }, state).event;
+      off.callback = null;
+    } else if (off.callback && /^(cancel|stop|never mind|nevermind|no thanks)[.! ]*$/.test(said)) {
+      off.callback = null;
+      reply = "Okay, I've cleared the sample callback request.";
+    } else if (off.callback || asksAboutArrival(said)) {
+      if (!off.callback) {
+        off.slot = null;
+        off.stage = 'start';
+        off.callback = {};
+      }
+      ({ reply, ev } = collectCallback(text));
     } else if (off.stage === 'details' && /\d{3}.*\d{4}/.test(said)) {
       const r = runTool('book_inspection', { slot_id: off.slot.id, name: 'Customer', phone: 'given', address: 'Dallas' }, state);
       reply = `Thanks! You're booked for ${off.slot.label}. You'll get a text tonight with your inspector's name.`;
@@ -240,7 +276,7 @@ function init() {
     if (window.BBDemo) { window.BBDemo.stop(); window.BBDemo.setHead('msg', 'Text Bea', 'Harper Roofing &middot; sample business', 'Live'); }
     demo.classList.add('is-live');
     thread.innerHTML = '';
-    state.booked = []; state.turns = []; state.count = 0; off.stage = 'start';
+    state.booked = []; state.turns = []; state.count = 0; off.stage = 'start'; off.callback = null;
     sugg.hidden = false;
     add('sys', "You're texting Harper Roofing");
     add('bee', GREETING);
