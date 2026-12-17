@@ -39,7 +39,9 @@
 .done .check-big svg { width: 30px; height: 30px; fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .done h2 { margin-bottom: 12px; }
 .done p { color: var(--fg-2); }
-.done .note { margin-top: 20px; }
+#doneNote { scroll-margin-block: 20px; }
+#doneNote span { min-width: 0; }
+#doneNote .link, #bookErr .link { display: inline; overflow-wrap: anywhere; }
 .callsteps { display: grid; margin-top: 36px; border-top: 1px solid var(--line); }
 .callsteps > div { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 16px; padding: 20px 0; border-bottom: 1px solid var(--line); }
 .callsteps .n { font: 500 .75rem/1.9 var(--f-mono); color: var(--honey); letter-spacing: .08em; }
@@ -128,14 +130,16 @@
           <label class="field"><span>Anything else? <small>(optional)</small></span><textarea name="notes" placeholder="Where does the work pile up? What have you tried?"></textarea></label>
           <label class="hp" aria-hidden="true">Company site<input name="company_site" tabindex="-1" autocomplete="off"></label>
           <p class="err-msg" id="bookErr" role="alert" hidden></p>
-          <button class="btn btn-honey" type="submit">Book my 20-minute call <span class="ar" aria-hidden="true">&rarr;</span></button>
+          <div class="note" id="doneNote" role="status" tabindex="-1" hidden>
+            <span><b>Send the draft to request a call.</b> Closing the draft won’t send your request. If it didn’t open, email <a class="link" href="mailto:zeke@thinkabstrakt.com">zeke@thinkabstrakt.com</a> with your details. We’ll arrange a time by email.</span>
+          </div>
+          <button class="btn btn-honey" type="submit">Open email draft <span class="ar" aria-hidden="true">&rarr;</span></button>
           <p class="small">We'll only use this to set up the call. See our <a class="link" href="privacy.html">privacy policy</a>.</p>
         </form>
-        <div class="done" id="bookDone" aria-live="polite">
+        <div class="done" id="bookDone" aria-live="polite" tabindex="-1">
           <span class="check-big"><svg viewBox="0 0 24 24"><path d="M6 12.5l4 4 8-9"/></svg></span>
-          <h2>Got it. Talk soon.</h2>
-          <p id="doneMsg">A Beekeeper will email you within one business day to set a time for the call.</p>
-          <div class="note" id="doneNote" hidden><span><b>One more step.</b> Your email app opened with your details filled in. Press send and it reaches the team. Didn't open? Email <a class="link" href="mailto:zeke@thinkabstrakt.com">zeke@thinkabstrakt.com</a>.</span></div>
+          <h2>Call request received.</h2>
+          <p id="doneMsg">No time is booked yet. A Beekeeper will email you to arrange your 20-minute call.</p>
           <div class="cta-row"><a class="btn btn-ghost" href="index.html#try">Text Bea while you wait</a><a class="btn btn-ghost" href="hive.html">Meet the hive</a></div>
         </div>
       </div>
@@ -172,15 +176,16 @@
   if (plan === 'crew' && !q.get('bees')) ['bea', 'miles', 'ruby'].forEach(function (b) { f.querySelector('input[name=bees][value="' + b + '"]').checked = true; });
   var ind = q.get('industry'); if (ind && f.industry.querySelector('option[value="' + ind + '"]')) f.industry.value = ind;
 
-  function done(sent) {
-    f.style.display = 'none';
-    document.getElementById('bookDone').classList.add('on');
-    document.getElementById('doneNote').hidden = sent;
-    document.getElementById('bookDone').scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }
+  var api = window.BB && window.BB.api;
+  var btn = f.querySelector('[type=submit]');
+  var draftNote = document.getElementById('doneNote');
+  if (api) btn.textContent = 'Request a call';
+  f.addEventListener('input', function () { draftNote.hidden = true; });
   f.addEventListener('submit', function (e) {
     e.preventDefault();
+    if (btn.disabled) return;
     err.hidden = true;
+    draftNote.hidden = true;
     var data = { name: f.name.value.trim(), business: f.business.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(),
       industry: f.industry.value, missed: f.missed.value, when: f.when.value, notes: f.notes.value.trim(), company_site: f.company_site.value,
       bees: [].slice.call(f.querySelectorAll('input[name=bees]:checked')).map(function (el) { return el.value; }) };
@@ -188,25 +193,37 @@
     ['name', 'business'].forEach(function (k) { var ok = !!data[k]; f[k].setAttribute('aria-invalid', ok ? 'false' : 'true'); if (!ok) bad.push(k); });
     var emailOk = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(data.email); f.email.setAttribute('aria-invalid', emailOk ? 'false' : 'true'); if (!emailOk) bad.push('email');
     if (bad.length) { err.textContent = 'Add your name, your business and a valid email.'; err.hidden = false; f[bad[0]].focus(); return; }
-    var api = window.BB && window.BB.api;
     if (!api) {
-      // Static hosting (no /api): hand the request to the visitor's email app, already filled in.
+      // A mailto link cannot tell us whether the visitor opened or sent a draft.
       var names = { bea: 'Bea', miles: 'Miles', ruby: 'Ruby', june: 'June', otis: 'Otis', penny: 'Penny' };
       var lines = ['Name: ' + data.name, 'Business: ' + data.business, 'Email: ' + data.email, 'Phone: ' + (data.phone || '-'),
         'Industry: ' + (data.industry || '-'), 'Missed calls a week: ' + (data.missed || '-'), 'Best time: ' + (data.when || '-'),
         'Bees: ' + (data.bees.map(function (b) { return names[b] || b; }).join(', ') || '-'), '', data.notes];
+      draftNote.hidden = false;
+      draftNote.focus();
       location.href = 'mailto:zeke@thinkabstrakt.com?subject=' + encodeURIComponent('Book a call: ' + data.business) + '&body=' + encodeURIComponent(lines.join('\n'));
-      done(false); return;
+      return;
     }
-    var btn = f.querySelector('[type=submit]'); btn.disabled = true;
+    btn.disabled = true;
+    btn.textContent = 'Sending request…';
     fetch(api + '/book', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok && d.ok, d: d }; }); })
-      .then(function (res) {
-        btn.disabled = false;
-        if (res.ok) done(true);
-        else { err.innerHTML = (res.d && res.d.message ? res.d.message + ' ' : "That didn't send. ") + 'You can also email <a class="link" href="mailto:zeke@thinkabstrakt.com">zeke@thinkabstrakt.com</a>.'; err.hidden = false; }
+      .then(function (response) {
+        if (!response.ok) throw Error('Request failed');
+        return response.json();
       })
-      .catch(function () { btn.disabled = false; err.innerHTML = 'That didn\'t send. Check your connection, or email <a class="link" href="mailto:zeke@thinkabstrakt.com">zeke@thinkabstrakt.com</a>.'; err.hidden = false; });
+      .then(function (result) {
+        if (!result || result.ok !== true) throw Error('No confirmation');
+        f.style.display = 'none';
+        var receipt = document.getElementById('bookDone');
+        receipt.classList.add('on');
+        receipt.focus();
+      })
+      .catch(function () {
+        btn.disabled = false;
+        btn.textContent = 'Request a call';
+        err.innerHTML = 'We couldn’t confirm your request. Try again or email <a class="link" href="mailto:zeke@thinkabstrakt.com">zeke@thinkabstrakt.com</a>.';
+        err.hidden = false;
+      });
   });
 })();
 </script>
